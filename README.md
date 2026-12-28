@@ -40,3 +40,9 @@ mode: single
 Apps, tegels en meetwaarden staan bovenaan het script in `app/index.html`. Open het bestand op je pc met `?demo` achter het adres om het met voorbeelddata te bekijken. Een wijziging aan `app/index.html` haalt de tv rechtstreeks van GitHub (binnen ongeveer 5 minuten) zodra je het startscherm opnieuw opent. `package.json` en `launch.js` lopen wel via de cache van jsDelivr. Gebruik je een andere repo, pas dan het adres in `app/start.html` aan.
 
 `launch.js` draait in de TizenBrew-service en start de apps. Na een wijziging aan dat bestand moet de tv herstart worden.
+
+## Losse tv-app (zonder TizenBrew)
+
+De map `tv-app` bevat dezelfde startpagina als eigen app, die in een keer opent. GitHub bouwt en ondertekent `Thuis.wgt` automatisch (tabblad Actions) en zet het bij Releases. Installeer het met de TizenBrew Installer op je pc: zet Host PC IP op het adres van je pc, herstart de tv en kies het bestand. De app-id voor Home Assistant is `HtThuisTv1.Thuis`.
+
+Wijzigingen aan `app/index.html` haalt de app zelf op: hij toont eerst de bewaarde versie en gebruikt de nieuwe de volgende keer dat je hem opent.

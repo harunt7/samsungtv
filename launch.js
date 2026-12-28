@@ -4,7 +4,8 @@ var http = require('http');
 var url = require('url');
 var os = require('os');
 var crypto = require('crypto');
-var PAGE = 'http://127.0.0.1:8081';
+var PAGES = ['http://127.0.0.1:8081', 'null', 'file://']; // TizenBrew, of de losse tv-app
+var PORT = 8099, PAIR_PORT = 8098;
 
 function start(id, done) {
   var ended = false;
@@ -43,9 +44,9 @@ var FORM = '<h1>Home Assistant koppelen</h1><form method="post" action="/" autoc
   '<label for="c">Code op de tv</label><input id="c" name="code" inputmode="numeric" maxlength="4" required>' +
   '<label for="u">Adres van Home Assistant</label><input id="u" name="url" placeholder="http://192.168.1.10:8123" required>' +
   '<label for="t">Token</label><textarea id="t" name="token" rows="5" required></textarea><button>Koppelen</button></form>';
-function startPair(done) {
+function startPair(key, done) {
   stopPair();
-  var me = { code: String(1000 + crypto.randomBytes(2).readUInt16BE(0) % 9000), tries: 0, data: null };
+  var me = { code: String(1000 + crypto.randomBytes(2).readUInt16BE(0) % 9000), tries: 0, data: null, key: key };
   me.server = http.createServer(function (req, res) {
     if (pair !== me) return html(res, '<h1>Koppelen is afgesloten</h1>', 410);
     if (req.method !== 'POST') return html(res, FORM);
@@ -60,20 +61,21 @@ function startPair(done) {
     });
   });
   me.server.on('error', function (e) { if (pair === me) pair = null; done({ ok: false, error: e.message }); });
-  me.server.listen(8098, '0.0.0.0', function () { done({ ok: true, code: me.code, ip: lanIp() }); });
+  me.server.listen(PAIR_PORT, '0.0.0.0', function () { done({ ok: true, code: me.code, ip: lanIp(), port: PAIR_PORT }); });
   me.timer = setTimeout(function () { if (pair === me) stopPair(); }, 15 * 60000);
   pair = me;
 }
 
 var server = http.createServer(function (req, res) {
   var u = url.parse(req.url, true);
-  if (req.headers.origin !== PAGE) { res.statusCode = 403; res.end(); return; } // alleen het startscherm zelf
-  res.setHeader('Access-Control-Allow-Origin', PAGE);
+  if (PAGES.indexOf(req.headers.origin) < 0) { res.statusCode = 403; res.end(); return; } // alleen het startscherm zelf
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Content-Type', 'application/json');
-  if (u.pathname === '/pair/start') { startPair(function (o) { res.end(JSON.stringify(o)); }); return; }
+  if (u.pathname === '/pair/start') { startPair(u.query.k, function (o) { res.end(JSON.stringify(o)); }); return; }
   if (u.pathname === '/pair/stop') { stopPair(); res.end('{}'); return; }
   if (u.pathname === '/pair/poll') {
-    var got = pair && pair.data;
+    // het token gaat alleen terug naar de pagina die dit koppelscherm zelf opende
+    var got = pair && pair.key === u.query.k && pair.data;
     res.end(JSON.stringify({ open: !!pair, data: got || null }));
     if (got) stopPair();
     return;
@@ -92,4 +94,4 @@ var server = http.createServer(function (req, res) {
   })();
 });
 server.on('error', function (e) { console.log('tv-home: ' + e.message); });
-server.listen(8099, '127.0.0.1');
+server.listen(PORT, '127.0.0.1');

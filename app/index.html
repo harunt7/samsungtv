@@ -220,7 +220,8 @@ function closePop() { clearTimeout(camT); popKind = ''; $('pop').style.display =
 function btn(p, t, fn) { var b = el('btn', t, p); hook(b, fn); return b; }
 
 /* ---- apps ---- */
-var installed = [];
+var installed = [], APP = !/^http/.test(location.protocol) || !!window.TV_APP; // APP = losse tv-app, zonder TizenBrew
+var HELPER = 'http://127.0.0.1:' + (APP ? 8097 : 8099);
 function api() { return window.tizen && window.tizen.application; }
 function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; }, function () {}); } catch (e) {} }
 function launch(a) {
@@ -237,7 +238,7 @@ function launch(a) {
 // Op Tizen 4 heeft een module geen toegang tot tizen.application: dan via launch.js, en anders rechtstreeks
 function viaService(a, ids) {
   var x = new XMLHttpRequest();
-  x.open('GET', 'http://127.0.0.1:8099/launch?ids=' + encodeURIComponent(ids.join(',')));
+  x.open('GET', HELPER + '/launch?ids=' + encodeURIComponent(ids.join(',')));
   x.timeout = 20000;
   x.onload = function () {
     var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
@@ -408,7 +409,7 @@ function save(url, token) {
   localStorage.setItem('ha', JSON.stringify(cfg)); closePop(); buildHouse(); setFocus(focusables()[0]); connect();
 }
 function svc(path, cb) {
-  var x = new XMLHttpRequest(); x.open('GET', 'http://127.0.0.1:8099' + path); x.timeout = 5000;
+  var x = new XMLHttpRequest(); x.open('GET', HELPER + path); x.timeout = 5000;
   x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} cb(r); };
   x.onerror = x.ontimeout = function () { cb(null); };
   x.send();
@@ -430,12 +431,19 @@ function ensureHelper(cb) {
       if (r && r.ok) return end(null);
       tries++;
       if (tries === 2) kick();
-      if (tries > 14) return end(crashed || 'geen antwoord op poort 8099');
+      if (tries > 14) return end(crashed || 'geen antwoord van het hulpprogramma');
       if (tries > 6 && w && w.readyState === 1) w.send(JSON.stringify({ type: EV.GetServiceStatuses }));
       setTimeout(check, 1000);
     });
   }
   function kick() {
+    if (APP) {
+      try {
+        var id = api().getAppInfo().packageId + '.Helper';
+        api().launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'), id, function () {}, function (e) { crashed = 'service: ' + e.name + ' ' + e.message; });
+      } catch (e) { crashed = 'service: ' + e.message; }
+      return;
+    }
     var m = location.pathname.match(/\/module\/([^\/]+)\//), name = m ? decodeURIComponent(m[1]) : 'gh/harunt7/samsungtv@main';
     try { w = new WebSocket('ws://127.0.0.1:8081'); } catch (e) { crashed = 'TizenBrew-service niet bereikbaar'; return; }
     w.onerror = function () { crashed = 'TizenBrew-service niet bereikbaar'; };
@@ -449,6 +457,7 @@ function ensureHelper(cb) {
   }
   check();
 }
+var pairKey = String(Math.random()).slice(2) + Date.now();
 function settings() {
   var b = openPop('pair', 'Home Assistant koppelen'), p = document.createElement('p');
   p.textContent = 'Even geduld'; b.appendChild(p);
@@ -457,16 +466,16 @@ function settings() {
   ensureHelper(function (err) {
   if (popKind !== 'pair' || !document.contains(p)) return;
   if (err) { p.textContent = 'De koppelpagina start niet: ' + err; return; }
-  svc('/pair/start', function (r) {
+  svc('/pair/start?k=' + pairKey, function (r) {
     if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
     if (!r || !r.ok) { p.textContent = 'De koppelpagina start niet: ' + (r && r.error || 'onbekende fout'); return; }
     p.textContent = 'Open op je gsm of laptop dit adres, vul de code in en plak je token.';
-    var v = el('big', 'http://' + (r.ip || 'ip-adres-van-de-tv') + ':8098', null); v.style.fontSize = '6rem'; v.style.marginBottom = '1rem';
+    var v = el('big', 'http://' + (r.ip || 'ip-adres-van-de-tv') + ':' + (r.port || 8098), null); v.style.fontSize = '6rem'; v.style.marginBottom = '1rem';
     var c = el('big', 'Code ' + r.code, null);
     b.insertBefore(v, p.nextSibling); b.insertBefore(c, v.nextSibling);
     (function poll() {
       if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
-      svc('/pair/poll', function (d) {
+      svc('/pair/poll?k=' + pairKey, function (d) {
         if (popKind !== 'pair' || !document.contains(p)) return;
         if (d && d.data) return save(d.data.url, d.data.token);
         if (d && !d.open) { p.textContent = 'De code is verlopen. Sluit dit venster en open het opnieuw.'; return; }
@@ -503,6 +512,8 @@ if (demo) {
 }
 buildHouse(); draw(); setFocus(focusables()[0]); connect();
 if (!demo && /\/module\//.test(location.pathname)) ensureHelper();
+if (APP) try { tizen.tvinputdevice.registerKey('ColorF0Red'); } catch (e) {}
+window.TV_HOME_READY = true;
 })();
 </script>
 </body>
