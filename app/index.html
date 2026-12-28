@@ -270,7 +270,7 @@ var IMG = 'https://raw.githubusercontent.com/harunt7/samsungtv/main/app/';
 function ownIcons() {
   APPS.forEach(function (a) {
     var m = new Image(); m.alt = a.name; m.className = 'own';
-    m.onload = function () { a.done = true; a.el.textContent = ''; a.el.style.background = '#f5f5f7'; a.el.appendChild(m); };
+    m.onload = function () { a.done = true; a.el.textContent = ''; a.el.style.background = '#fff'; a.el.appendChild(m); };
     m.src = IMG + a.file + '.png';
   });
 }
