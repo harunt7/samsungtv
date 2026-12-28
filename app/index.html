@@ -30,8 +30,7 @@ body{width:100vw;height:100vh;overflow:hidden;color:#fff;font-family:SamsungOne,
 #apps{background:rgba(255,255,255,.17);border-radius:4.4rem;padding:3.2rem}
 .f{cursor:pointer;outline:0;transition:transform .2s cubic-bezier(.2,.8,.3,1.2)}
 .app{flex:1;height:18.4rem;margin-right:3.2rem;border-radius:2.4rem;display:flex;align-items:center;justify-content:center;font-size:3.6rem;font-weight:700;text-align:center;box-shadow:0 .8rem 2rem rgba(0,0,0,.22)}
-.app img{width:100%;height:100%;object-fit:cover;border-radius:2.4rem;display:block}
-.app img.own{object-fit:contain;padding:3rem 3.6rem;border-radius:0}
+.app img{width:100%;height:100%;object-fit:contain;padding:3rem 3.6rem;display:block}
 .app:last-child{margin-right:0}
 .app.on{transform:scale(1.12) translateY(-.4rem);box-shadow:0 0 0 .4rem rgba(255,255,255,.92),0 3rem 5rem rgba(0,0,0,.5)}
 #stats{display:flex;justify-content:center;height:3.2rem;margin-top:3.4rem;font-size:2.4rem;text-shadow:0 .1rem 1rem rgba(0,0,0,.5)}
@@ -264,25 +263,28 @@ function btn(p, t, fn) { var b = el('btn', t, p); hook(b, fn); return b; }
 var installed = [], APP = !/^http/.test(location.protocol) || !!window.TV_APP; // APP = losse tv-app, zonder TizenBrew
 var HELPER = 'http://127.0.0.1:' + (APP ? 8097 : 8099);
 function api() { return window.tizen && window.tizen.application; }
-function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; icons(); }, function () {}); } catch (e) {} }
+function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; }, function () {}); } catch (e) {} }
 // Eigen afbeeldingen: zet netflix.png, youtube.png, plex.png, primevideo.png en disney.png in de map app van de repo
 var IMG = 'https://raw.githubusercontent.com/harunt7/samsungtv/main/app/';
+// Ze worden op de tv bewaard, zodat ze er bij het openen meteen staan. Ontbreekt er een, dan blijft de naam staan.
 function ownIcons() {
   APPS.forEach(function (a) {
-    var m = new Image(); m.alt = a.name; m.className = 'own';
-    m.onload = function () { a.done = true; a.el.textContent = ''; a.el.style.background = '#fff'; a.el.appendChild(m); };
-    m.src = IMG + a.file + '.png';
-  });
-}
-// Toont het icoon dat de geinstalleerde app zelf meebrengt. Mag of kan de tv dat niet tonen, dan blijft de naam staan.
-function icons() {
-  APPS.forEach(function (a) {
-    if (!a.el || a.done) return;
-    var i = installed.filter(function (x) { return a.match.test(x.name) || a.ids.indexOf(x.id) >= 0; }).filter(function (x) { return x.iconPath; })[0];
-    if (!i) return;
-    var m = new Image(); m.alt = a.name;
-    m.onload = function () { if (a.done || m.naturalWidth < 60) return; a.done = true; a.el.textContent = ''; a.el.appendChild(m); };
-    m.src = /^[a-z]+:/.test(i.iconPath) ? i.iconPath : 'file://' + i.iconPath;
+    var key = 'img_' + a.file, old = null;
+    try { old = localStorage.getItem(key); } catch (e) {}
+    function show(src) {
+      var m = new Image(); m.alt = a.name; m.className = 'own';
+      m.onload = function () { a.el.textContent = ''; a.el.style.background = '#fff'; a.el.appendChild(m); };
+      m.src = src;
+    }
+    if (old) show(old);
+    var x = new XMLHttpRequest(); x.open('GET', IMG + a.file + '.png'); x.responseType = 'blob';
+    x.onload = function () {
+      if (x.status !== 200) return;
+      var f = new FileReader();
+      f.onload = function () { var d = f.result.replace(/^data:[^;,]*/, 'data:image/png'); if (d === old) return; show(d); try { localStorage.setItem(key, d); } catch (e) {} };
+      f.readAsDataURL(x.response);
+    };
+    x.send();
   });
 }
 function launch(a) {
@@ -629,10 +631,17 @@ var running = APP ? localStorage.getItem('page') || window.BUILTIN : '';
 function update() {
   if (!APP || !window.BUILTIN_ID) return;
   var x = new XMLHttpRequest(); x.open('GET', 'https://raw.githubusercontent.com/harunt7/samsungtv/main/app/index.html'); x.timeout = 15000;
-  x.onload = function () { var h = x.responseText; if (x.status === 200 && h.indexOf('TV_HOME_READY') > 0 && h.indexOf('</html>') > 0) try { localStorage.setItem('pageBase', window.BUILTIN_ID); localStorage.setItem('page', h); } catch (e) {} };
+  x.onload = function () { var h = x.responseText; if (x.status === 200 && h.indexOf('TV_HOME_READY') > 0 && h.indexOf('</html>') > 0) try { localStorage.setItem('pageBase', window.BUILTIN_ID); localStorage.setItem('page', h); if (h !== running) fresh(); } catch (e) {} };
   x.send();
 }
-// Wisselt pas als het scherm niet in beeld is
+// Nieuwe versie gevonden vlak na het openen en nog niets ingedrukt: meteen laden, hoogstens een keer per 10 minuten
+var touched = false;
+document.addEventListener('keydown', function () { touched = true; });
+function fresh() {
+  if (touched || popOpen() || Date.now() - Number(localStorage.getItem('swapped') || 0) < 6e5) return;
+  localStorage.setItem('swapped', Date.now()); location.reload();
+}
+// Anders wisselt hij als het scherm niet in beeld is
 function swap() { if (APP && window.BUILTIN_ID && localStorage.getItem('page') && localStorage.getItem('page') !== running) location.reload(); }
 
 /* ---- start ---- */
@@ -648,7 +657,7 @@ if (demo) {
   [21.5, 7, 509, 4248, 54].forEach(function (v, i) { S[STATS[i].id] = { s: v, a: {} }; });
   ['rainy', 'partlycloudy', 'sunny', 'snowy'].forEach(function (c, i) { forecast.push({ datetime: new Date(Date.now() + 864e5 * (i + 1)).toISOString(), condition: c, temperature: 8 - i * 2, templow: 3 - i * 2 }); });
 }
-buildHouse(); draw(); setFocus(focusables()[0]); connect();
+buildHouse(); draw(); setFocus(focusables()[0]); connect(); if (!demo) update();
 if (!demo && /\/module\//.test(location.pathname)) ensureHelper();
 if (APP) try { tizen.tvinputdevice.registerKey('ColorF0Red'); } catch (e) {}
 window.TV_HOME_READY = true;
