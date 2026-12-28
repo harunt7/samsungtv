@@ -407,9 +407,37 @@ function save(url, token) {
   if (!cfg.url || !cfg.token) { cfg = null; return msg('Vul adres en token in'); }
   localStorage.setItem('ha', JSON.stringify(cfg)); closePop(); buildHouse(); setFocus(focusables()[0]); connect();
 }
+function svc(path, cb) {
+  var x = new XMLHttpRequest(); x.open('GET', 'http://127.0.0.1:8099' + path); x.timeout = 5000;
+  x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} cb(r); };
+  x.onerror = x.ontimeout = function () { cb(null); };
+  x.send();
+}
 function settings() {
+  var b = openPop('pair', 'Home Assistant koppelen'), p = document.createElement('p');
+  p.textContent = 'Even geduld'; b.appendChild(p);
+  setFocus(btn(b, 'Zelf typen', function () { svc('/pair/stop', function () {}); manual(); })); btn(b, 'Sluiten', closePop);
+  svc('/pair/start', function (r) {
+    if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
+    if (!r || !r.ok) return manual();
+    p.textContent = 'Open op je gsm of laptop dit adres, vul de code in en plak je token.';
+    var v = el('big', 'http://' + (r.ip || 'ip-adres-van-de-tv') + ':8098', null); v.style.fontSize = '6rem'; v.style.marginBottom = '1rem';
+    var c = el('big', 'Code ' + r.code, null);
+    b.insertBefore(v, p.nextSibling); b.insertBefore(c, v.nextSibling);
+    (function poll() {
+      if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
+      svc('/pair/poll', function (d) {
+        if (popKind !== 'pair' || !document.contains(p)) return;
+        if (d && d.data) return save(d.data.url, d.data.token);
+        if (d && !d.open) { p.textContent = 'De code is verlopen. Sluit dit venster en open het opnieuw.'; return; }
+        setTimeout(poll, 1500);
+      });
+    })();
+  });
+}
+function manual() {
   var b = openPop('settings', 'Home Assistant koppelen'), p = document.createElement('p');
-  p.textContent = 'Het adres is bijvoorbeeld http://192.168.1.10:8123. Plak het token via het toetsenbord in de SmartThings-app, of zet het tijdelijk in www/tv-home.js en kies Ophalen.';
+  p.textContent = 'Het adres is bijvoorbeeld http://192.168.1.10:8123. Het token maak je in Home Assistant bij je profiel, onder Beveiliging.';
   b.appendChild(p);
   function field(l, v, type) {
     var d = el('inp', null, b), la = document.createElement('label'), i = document.createElement('input');
@@ -418,13 +446,6 @@ function settings() {
   var u = field('Adres', cfg ? cfg.url : 'http://homeassistant.local:8123', 'text'), t = field('Token', cfg ? cfg.token : '', 'password');
   setFocus(u.parentNode);
   btn(b, 'Opslaan', function () { save(u.value, t.value); });
-  btn(b, 'Ophalen', function () {
-    var s = document.createElement('script'); window.TV_HOME_TOKEN = null;
-    s.src = clean(u.value) + '/local/tv-home.js?' + Date.now();
-    s.onload = function () { if (window.TV_HOME_TOKEN) { save(u.value, window.TV_HOME_TOKEN); msg('Gekoppeld. Verwijder nu www/tv-home.js'); } else msg('Geen token gevonden in tv-home.js'); };
-    s.onerror = function () { msg('tv-home.js niet gevonden op dit adres'); };
-    document.body.appendChild(s);
-  });
   btn(b, 'Sluiten', closePop);
 }
 

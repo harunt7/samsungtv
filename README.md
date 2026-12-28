@@ -11,10 +11,7 @@ Eigen startscherm voor een Samsung Tizen tv (gemaakt voor de UE55NU7100, Tizen 4
 
 ## Home Assistant koppelen
 
-Maak bij voorkeur een aparte HA-gebruiker zonder beheerdersrechten en maak daar een langlevend toegangstoken aan (Profiel > Beveiliging). Kies op de tv **Koppelen** en vul het adres in. Voor het token zijn er twee manieren:
-
-- Plak het via het toetsenbord in de SmartThings-app en kies Opslaan.
-- Of maak tijdelijk `/config/www/tv-home.js` met `window.TV_HOME_TOKEN = "jouw-token";` en kies **Ophalen**. Verwijder het bestand meteen daarna: alles in `www` is zonder login leesbaar voor wie je HA kan bereiken. Bestond de map `www` nog niet, herstart HA dan eerst.
+Maak bij voorkeur een aparte HA-gebruiker zonder beheerdersrechten en maak daar een langlevend toegangstoken aan (Profiel > Beveiliging). Kies op de tv **Koppelen**, open het getoonde adres op je gsm of laptop, vul de code in en plak het token. De koppelpagina is alleen bereikbaar op je thuisnetwerk, alleen zolang het koppelscherm open staat, en werkt over gewoon http.
 
 Het token staat daarna alleen in de opslag van de tv. De rode knop opent dit scherm opnieuw.
 
