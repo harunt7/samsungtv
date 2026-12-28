@@ -24,9 +24,32 @@ jobs:
           mkdir "$RUNNER_TEMP/tool" && cd "$RUNNER_TEMP/tool"
           npm init -y > /dev/null
           npm install --no-audit --no-fund https://codeload.github.com/reisxd/tizen.js/tar.gz/45b00106149d0c8eff74ead4a979c909dd80efd6
-          PW=$(openssl rand -hex 12)
+          export PW=$(openssl rand -hex 12)
           TOOL="$PWD/node_modules/tizen/cli.js"
-          node "$TOOL" create-tizen-cert --name harunt7 --country BE --password "$PW" --output "$PWD/author.p12"
+          # Haalt ook de algemene Tizen-certificaten op
+          node "$TOOL" create-tizen-cert --name harunt7 --country BE --password "$PW" --output "$PWD/ongebruikt.p12"
+          # Eigen certificaat, opgebouwd zoals Tizen Studio dat doet
+          cat > cert.js <<'JS'
+          const forge = require('node-forge'), fs = require('fs'), os = require('os');
+          const dir = (process.env.CERTS || os.homedir() + '/share/.tizen-cert') + '/developer/';
+          const caFile = fs.readdirSync(dir).filter(f => /ca\.(cer|crt|pem)$/.test(f))[0];
+          const ca = forge.pki.certificateFromPem(fs.readFileSync(dir + caFile, 'utf8'));
+          const caKey = forge.pki.decryptRsaPrivateKey(fs.readFileSync(dir + 'tizen-developer-ca-privatekey.pem', 'utf8'), 'tizencertificatefordevelopercaroqkfwk');
+          const keys = forge.pki.rsa.generateKeyPair(1024), cert = forge.pki.createCertificate();
+          cert.publicKey = keys.publicKey;
+          cert.serialNumber = '01' + Date.now().toString(16).padStart(12, '0');
+          cert.validity.notBefore = new Date(Date.now() - 864e5);
+          cert.validity.notAfter = ca.validity.notAfter;
+          const UTF8 = forge.asn1.Type.UTF8;
+          cert.setSubject([{ name: 'countryName', value: 'BE' }, { name: 'commonName', value: 'harunt7', valueTagClass: UTF8 }]);
+          cert.setIssuer(ca.subject.attributes);
+          cert.setExtensions([{ name: 'basicConstraints', cA: false, critical: true }, { name: 'keyUsage', digitalSignature: true }, { name: 'extKeyUsage', codeSigning: true }]);
+          cert.sign(caKey, forge.md.sha512.create());
+          if (!ca.verify(cert)) throw new Error('certificaat klopt niet');
+          const p12 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert, ca], process.env.PW, { algorithm: '3des' });
+          fs.writeFileSync('author.p12', Buffer.from(forge.asn1.toDer(p12).getBytes(), 'binary'));
+          JS
+          node cert.js
           cd "$RUNNER_TEMP/app"
           node "$TOOL" build . -t wgt -o "$RUNNER_TEMP/Thuis.wgt" --author "$RUNNER_TEMP/tool/author.p12" --authorPwd "$PW" -p public
           unzip -l "$RUNNER_TEMP/Thuis.wgt" | tee /dev/stderr | grep -q signature1.xml
