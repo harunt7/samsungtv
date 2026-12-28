@@ -25,7 +25,7 @@ body{width:100vw;height:100vh;overflow:hidden;color:#f6f1e7;font-family:SamsungO
 .day i{font-style:normal;opacity:.65;margin-left:.8rem}
 .row{display:flex}
 .f{cursor:pointer;outline:0;transition:transform .14s ease-out}
-.app{flex:1;height:22rem;margin-right:2.4rem;border-radius:1.4rem;display:flex;align-items:flex-end;padding:2.4rem 2.6rem;font-size:3.6rem;font-weight:600;color:#fff}
+.app{flex:1;height:22rem;margin-right:2.4rem;border-radius:1.4rem;display:flex;align-items:flex-end;padding:2.4rem 2.6rem;font-size:3.6rem;font-weight:600;color:#fff;border:.2rem solid rgba(255,255,255,.22)}
 .app:last-child,.tile:last-child{margin-right:0}
 .f.on{transform:scale(1.06);box-shadow:0 0 0 .5rem #ffd58a,0 1.6rem 4rem rgba(0,0,0,.5)}
 .tile{flex:1;height:15.6rem;margin-right:1.6rem;border-radius:1.4rem;background:#1b2739;padding:2rem 2.2rem;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
@@ -75,11 +75,11 @@ body{width:100vw;height:100vh;overflow:hidden;color:#f6f1e7;font-family:SamsungO
 /* ============ PAS HIER AAN ============ */
 // ids: worden geprobeerd als de app niet op naam gevonden wordt op de tv
 var APPS = [
-  { name: 'Netflix', color: '#a3121a', match: /^netflix/i, ids: ['org.tizen.netflix-app', '3201907018807', '11101200001'] },
-  { name: 'YouTube', color: '#c4371c', match: /^youtube$/i, ids: ['9Ur5IzDKqV.TizenYouTube', '111299001912'] },
-  { name: 'Plex', color: '#96660a', match: /^plex/i, ids: ['kIciSQlYEM.plex', '3201512006963'] },
-  { name: 'Prime Video', color: '#12678f', match: /prime video/i, ids: ['org.tizen.primevideo', 'evKhCgZelL.AmazonIgnitionLauncher2', '3201910019365', '3201512006785'] },
-  { name: 'Disney+', color: '#26368c', match: /^disney/i, ids: ['MCmYXNxgcu.DisneyPlus', '3201901017640'] }
+  { name: 'Netflix', color: '#a3121a', match: /^netflix/i, ids: ['11101200001', '3201907018807', 'org.tizen.netflix-app'] },
+  { name: 'YouTube', color: '#c4371c', match: /^youtube$/i, ids: ['111299001912', '9Ur5IzDKqV.TizenYouTube'] },
+  { name: 'Plex', color: '#96660a', match: /^plex/i, ids: ['3201512006963', 'kIciSQlYEM.plex'] },
+  { name: 'Prime Video', color: '#0b5a6b', match: /prime video/i, ids: ['3201910019365', '3201512006785', 'org.tizen.primevideo', 'evKhCgZelL.AmazonIgnitionLauncher2'] },
+  { name: 'Disney+', color: '#26368c', match: /^disney/i, ids: ['3201901017640', 'MCmYXNxgcu.DisneyPlus'] }
 ];
 var WEATHER = 'weather.forecast_thuis';
 var THERMO = 'climate.honeywell_home_thermostat';
@@ -119,7 +119,7 @@ function el(cls, text, parent) {
   return d;
 }
 var msgT;
-function msg(t) { $('msg').textContent = t; $('msg').style.display = 'block'; clearTimeout(msgT); msgT = setTimeout(function () { $('msg').style.display = 'none'; }, 4000); }
+function msg(t, ms) { $('msg').textContent = t; $('msg').style.display = 'block'; clearTimeout(msgT); msgT = setTimeout(function () { $('msg').style.display = 'none'; }, ms || 4000); }
 function num(v, dec) { return Number(v).toFixed(dec || 0).replace('.', ','); }
 function ok(id) { return S[id] && S[id].s !== 'unavailable' && S[id].s !== 'unknown'; }
 
@@ -130,7 +130,7 @@ function p2(n) { return (n < 10 ? '0' : '') + n; }
 var SKY = {
   night: ['#0b1424', '#24385a', '#15233a', '#0c1626'],
   dawn: ['#25365c', '#a85f4c', '#33304a', '#1a1c30'],
-  day: ['#1d4f7c', '#3f7ba3', '#234a5e', '#15303f'],
+  day: ['#26343c', '#6f7f80', '#36454a', '#1c272b'],
   dusk: ['#1d2547', '#9a4a3c', '#2b2540', '#161528']
 };
 function tick() {
@@ -224,13 +224,32 @@ var installed = [];
 function api() { return window.tizen && window.tizen.application; }
 function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; }, function () {}); } catch (e) {} }
 function launch(a) {
-  if (!api()) return msg(a.name + ' opent alleen op de tv');
+  if (/^https?:$/.test(location.protocol) && !/Tizen|SMART-TV/i.test(navigator.userAgent)) return msg(a.name + ' opent alleen op de tv');
+  msg(a.name + ' openen');
   var ids = installed.filter(function (i) { return a.match.test(i.name); }).map(function (i) { return i.id; }).concat(a.ids), n = 0;
+  if (!api()) return viaService(a, ids);
   (function next() {
-    if (n >= ids.length) return msg(a.name + ' staat niet op deze tv of kan niet geopend worden');
+    if (n >= ids.length) return viaService(a, ids);
     var id = ids[n++];
     try { api().launch(id, function () {}, next); } catch (e) { next(); }
   })();
+}
+// Op Tizen 4 heeft een module geen toegang tot tizen.application: dan via launch.js, en anders rechtstreeks
+function viaService(a, ids) {
+  var x = new XMLHttpRequest();
+  x.open('GET', 'http://127.0.0.1:8099/launch?ids=' + encodeURIComponent(ids.join(',')));
+  x.timeout = 20000;
+  x.onload = function () {
+    var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+    if (!r.ok) msg(a.name + ' kan niet openen (' + (r.log || []).join(', ') + ')', 15000);
+  };
+  x.onerror = function () { direct(a, ids); };
+  x.send();
+}
+function direct(a, ids) {
+  ids.forEach(function (id, i) {
+    setTimeout(function () { fetch('http://127.0.0.1:8001/api/v2/applications/' + id, { method: 'POST', mode: 'no-cors' }).catch(function (e) { msg('Hulpservice draait niet: herstart de tv en open TizenBrew opnieuw', 15000); }); }, i * 600);
+  });
 }
 APPS.forEach(function (a) { var t = el('app', a.name, $('apps')); t.style.background = a.color; hook(t, function () { launch(a); }); });
 loadInstalled();

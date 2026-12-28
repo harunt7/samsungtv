@@ -41,3 +41,5 @@ mode: single
 ## Aanpassen
 
 Apps, tegels en meetwaarden staan bovenaan het script in `app/index.html`. Open het bestand op je pc met `?demo` achter het adres om het met voorbeelddata te bekijken. Een wijziging kan door de cache van jsDelivr even op zich laten wachten; versneld verversen kan via https://www.jsdelivr.com/tools/purge
+
+`launch.js` draait in de TizenBrew-service en start de apps. Na een wijziging aan dat bestand moet de tv herstart worden.
