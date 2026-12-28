@@ -413,13 +413,53 @@ function svc(path, cb) {
   x.onerror = x.ontimeout = function () { cb(null); };
   x.send();
 }
+/* Controleert of launch.js draait. Zo niet, dan vraagt dit scherm de TizenBrew-service om het te starten. cb(null) = ok, cb(tekst) = oorzaak */
+var EV = { GetServiceStatuses: 7, StartService: 6 };
+var helper = { ok: false, busy: false, wait: [] };
+function ensureHelper(cb) {
+  if (cb) helper.wait.push(cb);
+  if (helper.busy) return;
+  helper.busy = true;
+  var tries = 0, crashed = '', w = null;
+  function end(err) {
+    helper.busy = false; helper.ok = !err; try { if (w) w.close(); } catch (e) {}
+    helper.wait.splice(0).forEach(function (f) { f(err); });
+  }
+  function check() {
+    svc('/', function (r) {
+      if (r && r.ok) return end(null);
+      tries++;
+      if (tries === 2) kick();
+      if (tries > 14) return end(crashed || 'geen antwoord op poort 8099');
+      if (tries > 6 && w && w.readyState === 1) w.send(JSON.stringify({ type: EV.GetServiceStatuses }));
+      setTimeout(check, 1000);
+    });
+  }
+  function kick() {
+    var m = location.pathname.match(/\/module\/([^\/]+)\//), name = m ? decodeURIComponent(m[1]) : 'gh/harunt7/samsungtv@main';
+    try { w = new WebSocket('ws://127.0.0.1:8081'); } catch (e) { crashed = 'TizenBrew-service niet bereikbaar'; return; }
+    w.onerror = function () { crashed = 'TizenBrew-service niet bereikbaar'; };
+    w.onopen = function () { w.send(JSON.stringify({ type: EV.StartService, payload: { fullName: name, name: name.replace(/^gh\//, ''), serviceFile: 'launch.js' } })); };
+    w.onmessage = function (e) {
+      var d = {}; try { d = JSON.parse(e.data); } catch (x) {}
+      if (d.type !== EV.GetServiceStatuses || !d.payload) return;
+      var mine = d.payload.filter(function (s) { return s.name === name; })[0];
+      crashed = !mine ? 'launch.js niet opgehaald' : mine.hasCrashed ? 'launch.js gecrasht ' + JSON.stringify(mine.error) : 'launch.js gestart, maar poort 8099 antwoordt niet';
+    };
+  }
+  check();
+}
 function settings() {
   var b = openPop('pair', 'Home Assistant koppelen'), p = document.createElement('p');
   p.textContent = 'Even geduld'; b.appendChild(p);
   setFocus(btn(b, 'Zelf typen', function () { svc('/pair/stop', function () {}); manual(); })); btn(b, 'Sluiten', closePop);
+  p.textContent = 'Hulpprogramma starten, dit kan 15 seconden duren';
+  ensureHelper(function (err) {
+  if (popKind !== 'pair' || !document.contains(p)) return;
+  if (err) { p.textContent = 'De koppelpagina start niet: ' + err; return; }
   svc('/pair/start', function (r) {
     if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
-    if (!r || !r.ok) return manual();
+    if (!r || !r.ok) { p.textContent = 'De koppelpagina start niet: ' + (r && r.error || 'onbekende fout'); return; }
     p.textContent = 'Open op je gsm of laptop dit adres, vul de code in en plak je token.';
     var v = el('big', 'http://' + (r.ip || 'ip-adres-van-de-tv') + ':8098', null); v.style.fontSize = '6rem'; v.style.marginBottom = '1rem';
     var c = el('big', 'Code ' + r.code, null);
@@ -433,6 +473,7 @@ function settings() {
         setTimeout(poll, 1500);
       });
     })();
+  });
   });
 }
 function manual() {
@@ -461,6 +502,7 @@ if (demo) {
   ['rainy', 'partlycloudy', 'sunny', 'snowy'].forEach(function (c, i) { forecast.push({ datetime: new Date(Date.now() + 864e5 * (i + 1)).toISOString(), condition: c, temperature: 8 - i * 2, templow: 3 - i * 2 }); });
 }
 buildHouse(); draw(); setFocus(focusables()[0]); connect();
+if (!demo && /\/module\//.test(location.pathname)) ensureHelper();
 })();
 </script>
 </body>
