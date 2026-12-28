@@ -68,7 +68,8 @@ function startPair(key, done) {
 
 var server = http.createServer(function (req, res) {
   var u = url.parse(req.url, true);
-  if (PAGES.indexOf(req.headers.origin) < 0) { res.statusCode = 403; res.end(); return; } // alleen het startscherm zelf
+  // de losse tv-app stuurt bij GET soms geen Origin mee; het token is met de sleutel k beschermd
+  if (req.headers.origin && PAGES.indexOf(req.headers.origin) < 0) { res.statusCode = 403; res.end(); return; } // alleen het startscherm zelf
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Content-Type', 'application/json');
   if (u.pathname === '/pair/start') { startPair(u.query.k, function (o) { res.end(JSON.stringify(o)); }); return; }
