@@ -30,6 +30,7 @@ body{width:100vw;height:100vh;overflow:hidden;color:#fff;font-family:SamsungOne,
 #apps{background:rgba(255,255,255,.17);border-radius:4.4rem;padding:3.2rem}
 .f{cursor:pointer;outline:0;transition:transform .2s cubic-bezier(.2,.8,.3,1.2)}
 .app{flex:1;height:18.4rem;margin-right:3.2rem;border-radius:2.4rem;display:flex;align-items:center;justify-content:center;font-size:3.6rem;font-weight:700;text-align:center;box-shadow:0 .8rem 2rem rgba(0,0,0,.22)}
+.app img{width:100%;height:100%;object-fit:cover;border-radius:2.4rem;display:block}
 .app:last-child{margin-right:0}
 .app.on{transform:scale(1.12) translateY(-.4rem);box-shadow:0 0 0 .4rem rgba(255,255,255,.92),0 3rem 5rem rgba(0,0,0,.5)}
 #stats{display:flex;justify-content:center;height:3.2rem;margin-top:3.4rem;font-size:2.4rem;text-shadow:0 .1rem 1rem rgba(0,0,0,.5)}
@@ -59,6 +60,7 @@ body{width:100vw;height:100vh;overflow:hidden;color:#fff;font-family:SamsungOne,
 .inp.on{box-shadow:0 0 0 .4rem #fff}
 .inp label{display:block;font-size:2.2rem;opacity:.75;margin-bottom:.6rem}
 .inp input{width:100%;background:none;border:0;outline:0;color:#fff;font:inherit;font-size:3rem}
+.inp{padding:1.2rem 2.6rem;margin-bottom:1.8rem}
 </style>
 </head>
 <body>
@@ -89,6 +91,7 @@ var APPS = [
   { name: 'Prime Video', color: ['#1b8fb8', '#0a4f6e'], match: /prime video/i, ids: ['3201910019365', '3201512006785', 'org.tizen.primevideo', 'evKhCgZelL.AmazonIgnitionLauncher2'] },
   { name: 'Disney+', color: ['#2b4a9e', '#111f55'], match: /^disney/i, ids: ['3201901017640', 'MCmYXNxgcu.DisneyPlus'] }
 ];
+var HA_URL = 'http://192.168.1.147:8123'; // voorstel in het aanmeldscherm
 var WEATHER = 'weather.forecast_thuis';
 var THERMO = 'climate.honeywell_home_thermostat';
 var CAMERA = 'camera.g4_doorbell_pro_high_resolution_channel';
@@ -260,7 +263,18 @@ function btn(p, t, fn) { var b = el('btn', t, p); hook(b, fn); return b; }
 var installed = [], APP = !/^http/.test(location.protocol) || !!window.TV_APP; // APP = losse tv-app, zonder TizenBrew
 var HELPER = 'http://127.0.0.1:' + (APP ? 8097 : 8099);
 function api() { return window.tizen && window.tizen.application; }
-function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; }, function () {}); } catch (e) {} }
+function loadInstalled() { try { api().getAppsInfo(function (l) { installed = l; icons(); }, function () {}); } catch (e) {} }
+// Toont het icoon dat de geinstalleerde app zelf meebrengt. Mag of kan de tv dat niet tonen, dan blijft de naam staan.
+function icons() {
+  APPS.forEach(function (a) {
+    if (!a.el || a.done) return;
+    var i = installed.filter(function (x) { return a.match.test(x.name) || a.ids.indexOf(x.id) >= 0; }).filter(function (x) { return x.iconPath; })[0];
+    if (!i) return;
+    var m = new Image(); m.alt = a.name;
+    m.onload = function () { if (a.done || m.naturalWidth < 60) return; a.done = true; a.el.textContent = ''; a.el.appendChild(m); };
+    m.src = /^[a-z]+:/.test(i.iconPath) ? i.iconPath : 'file://' + i.iconPath;
+  });
+}
 function launch(a) {
   if (/^https?:$/.test(location.protocol) && !/Tizen|SMART-TV/i.test(navigator.userAgent)) return msg(a.name + ' opent alleen op de tv');
   msg(a.name + ' openen');
@@ -275,7 +289,7 @@ function launch(a) {
 // Op Tizen 4 heeft een module geen toegang tot tizen.application: dan via launch.js, en anders rechtstreeks
 function viaService(a, ids) {
   var x = new XMLHttpRequest();
-  x.open('GET', HELPER + '/launch?ids=' + encodeURIComponent(ids.join(',')));
+  x.open(APP ? 'POST' : 'GET', HELPER + '/launch?ids=' + encodeURIComponent(ids.join(',')));
   x.timeout = 20000;
   x.onload = function () {
     var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
@@ -289,7 +303,7 @@ function direct(a, ids) {
     setTimeout(function () { fetch('http://127.0.0.1:8001/api/v2/applications/' + id, { method: 'POST', mode: 'no-cors' }).catch(function (e) { msg('Hulpservice draait niet: herstart de tv en open TizenBrew opnieuw', 15000); }); }, i * 600);
   });
 }
-APPS.forEach(function (a) { var t = el('app', a.name, $('apps')); t.style.background = 'linear-gradient(160deg,' + a.color[0] + ',' + a.color[1] + ')'; hook(t, function () { launch(a); }); });
+APPS.forEach(function (a) { var t = a.el = el('app', a.name, $('apps')); t.style.background = 'linear-gradient(160deg,' + a.color[0] + ',' + a.color[1] + ')'; hook(t, function () { launch(a); }); });
 loadInstalled();
 
 /* ---- huis ---- */
@@ -469,14 +483,14 @@ function save(url, token) {
   localStorage.setItem('ha', JSON.stringify(cfg)); closePop(); buildHouse(); setFocus(focusables()[0]); connect();
 }
 function svc(path, cb) {
-  var x = new XMLHttpRequest(); x.open('GET', HELPER + path); x.timeout = 5000;
-  x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} cb(r); };
-  x.onerror = x.ontimeout = function () { cb(null); };
+  var x = new XMLHttpRequest(); x.open(APP ? 'POST' : 'GET', HELPER + path); x.timeout = 5000; // POST stuurt altijd een Origin mee
+  x.onload = function () { helper.code = x.status; var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} cb(r); };
+  x.onerror = x.ontimeout = function () { helper.code = 0; cb(null); };
   x.send();
 }
 /* Controleert of launch.js draait. Zo niet, dan vraagt dit scherm de TizenBrew-service om het te starten. cb(null) = ok, cb(tekst) = oorzaak */
 var EV = { GetServiceStatuses: 7, StartService: 6 };
-var helper = { ok: false, busy: false, wait: [] };
+var helper = { code: 0, ok: false, busy: false, wait: [] };
 function ensureHelper(cb) {
   if (cb) helper.wait.push(cb);
   if (helper.busy) return;
@@ -491,7 +505,7 @@ function ensureHelper(cb) {
       if (r && r.ok) return end(null);
       tries++;
       if (tries === 2) kick();
-      if (tries > 14) return end(crashed || 'geen antwoord van het hulpprogramma');
+      if (tries > 14) return end(crashed || 'geen antwoord van het hulpprogramma (' + helper.code + ')');
       if (tries > 6 && w && w.readyState === 1) w.send(JSON.stringify({ type: EV.GetServiceStatuses }));
       setTimeout(check, 1000);
     });
@@ -519,13 +533,14 @@ function ensureHelper(cb) {
 }
 var pairKey = String(Math.random()).slice(2) + Date.now();
 function settings() {
+  if (APP) return login(); // de losse tv-app heeft de koppelpagina niet nodig
   var b = openPop('pair', 'Home Assistant koppelen'), p = document.createElement('p');
   p.textContent = 'Even geduld'; b.appendChild(p);
-  setFocus(btn(b, 'Zelf typen', function () { svc('/pair/stop', function () {}); manual(); })); btn(b, 'Sluiten', closePop);
+  setFocus(btn(b, 'Inloggen op de tv', function () { svc('/pair/stop', function () {}); login(); })); btn(b, 'Sluiten', closePop);
   p.textContent = 'Hulpprogramma starten, dit kan 15 seconden duren';
   ensureHelper(function (err) {
   if (popKind !== 'pair' || !document.contains(p)) return;
-  if (err) { p.textContent = 'De koppelpagina start niet: ' + err; return; }
+  if (err) { p.textContent = 'De koppelpagina start niet: ' + err + '. Kies Inloggen op de tv.'; return; }
   svc('/pair/start?k=' + pairKey, function (r) {
     if (popKind !== 'pair' || !document.contains(p)) return svc('/pair/stop', function () {});
     if (!r || !r.ok) { p.textContent = 'De koppelpagina start niet: ' + (r && r.error || 'onbekende fout'); return; }
@@ -545,17 +560,57 @@ function settings() {
   });
   });
 }
-function manual() {
-  var b = openPop('settings', 'Home Assistant koppelen'), p = document.createElement('p');
-  p.textContent = 'Het adres is bijvoorbeeld http://192.168.1.10:8123. Het token maak je in Home Assistant bij je profiel, onder Beveiliging.';
-  b.appendChild(p);
+/* Aanmelden met gebruikersnaam en wachtwoord. Die worden niet bewaard, alleen het token dat Home Assistant teruggeeft. */
+var CLIENT = 'http://thuis-tv.local/';
+function post(base, path, body, form, cb) {
+  var x = new XMLHttpRequest(); x.open('POST', base + path); x.timeout = 15000;
+  x.setRequestHeader('Content-Type', form ? 'application/x-www-form-urlencoded' : 'text/plain');
+  x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} cb(r, x.status); };
+  x.onerror = x.ontimeout = function () { cb(null, 0); };
+  x.send(form ? Object.keys(body).map(function (k) { return k + '=' + encodeURIComponent(body[k]); }).join('&') : JSON.stringify(body));
+}
+function login() {
+  var b = openPop('login', 'Inloggen bij Home Assistant'), p = document.createElement('p'), busy = false, flow = null;
+  p.textContent = 'Gebruik je gewone gebruikersnaam en wachtwoord van Home Assistant.'; b.appendChild(p);
   function field(l, v, type) {
     var d = el('inp', null, b), la = document.createElement('label'), i = document.createElement('input');
-    la.textContent = l; i.type = type; i.value = v; d.appendChild(la); d.appendChild(i); hook(d, function () { i.focus(); }); return i;
+    la.textContent = l; i.type = type; i.value = v; i.autocomplete = 'off'; d.appendChild(la); d.appendChild(i); hook(d, function () { i.focus(); }); return i;
   }
-  var u = field('Adres', cfg ? cfg.url : 'http://homeassistant.local:8123', 'text'), t = field('Token', cfg ? cfg.token : '', 'password');
-  setFocus(u.parentNode);
-  btn(b, 'Opslaan', function () { save(u.value, t.value); });
+  var a = field('Adres', cfg ? cfg.url : HA_URL, 'text'), u = field('Gebruikersnaam', '', 'text'), w = field('Wachtwoord', '', 'password'), m = field('Code uit je authenticatie-app', '', 'tel');
+  m.parentNode.classList.add('hide'); setFocus(u.parentNode);
+  function fail(t) { busy = false; p.textContent = t; }
+  function step(base, id, data) {
+    data.client_id = CLIENT;
+    post(base, '/auth/login_flow/' + id, data, false, function (r, st) {
+      if (!r) return fail('Geen geldig antwoord van Home Assistant (' + st + ')');
+      if (r.type === 'create_entry') return token(base, r.result);
+      if (r.type === 'form' && r.step_id === 'mfa') { flow = r.flow_id; m.parentNode.classList.remove('hide'); setFocus(m.parentNode); return fail(r.errors && r.errors.base ? 'Die code klopt niet.' : 'Vul de code uit je authenticatie-app in.'); }
+      flow = null; fail(r.errors && r.errors.base === 'invalid_auth' ? 'Gebruikersnaam of wachtwoord klopt niet.' : 'Inloggen mislukt: ' + (r.message || r.reason || st));
+    });
+  }
+  function token(base, code) {
+    post(base, '/auth/token', { grant_type: 'authorization_code', code: code, client_id: CLIENT }, true, function (r, st) {
+      if (!r || !r.access_token) return fail('Home Assistant gaf geen token (' + st + ')');
+      var s = new WebSocket(base.replace(/^http/, 'ws') + '/api/websocket');
+      s.onerror = function () { fail('Verbinding met Home Assistant mislukt'); };
+      s.onmessage = function (e) {
+        var d = JSON.parse(e.data);
+        if (d.type === 'auth_required') s.send(JSON.stringify({ type: 'auth', access_token: r.access_token }));
+        else if (d.type === 'auth_ok') s.send(JSON.stringify({ id: 1, type: 'auth/long_lived_access_token', lifespan: 3650, client_name: 'Samsung tv ' + new Date().toISOString().slice(0, 16) }));
+        else if (d.id === 1) { s.onerror = null; s.close(); if (d.success) save(base, d.result); else fail('Token maken mislukt: ' + (d.error && d.error.message)); }
+      };
+    });
+  }
+  btn(b, 'Inloggen', function () {
+    if (busy) return; var base = clean(a.value);
+    if (!base || !u.value || !w.value) return fail('Vul adres, gebruikersnaam en wachtwoord in.');
+    busy = true; p.textContent = 'Even geduld';
+    if (flow) return step(base, flow, { code: m.value.trim() });
+    post(base, '/auth/login_flow', { client_id: CLIENT, handler: ['homeassistant', null], redirect_uri: CLIENT }, false, function (r, st) {
+      if (!r || !r.flow_id) return fail(st ? 'Home Assistant weigert de aanmelding (' + st + ')' : 'Home Assistant is niet bereikbaar op dit adres');
+      step(base, r.flow_id, { username: u.value.trim(), password: w.value });
+    });
+  });
   btn(b, 'Sluiten', closePop);
 }
 
