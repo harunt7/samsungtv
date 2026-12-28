@@ -6,7 +6,7 @@ Eigen startscherm voor een Samsung Tizen tv (gemaakt voor de UE55NU7100, Tizen 4
 
 1. Maak een **publieke** GitHub-repo en zet deze bestanden erin (`package.json` moet in de hoofdmap staan). TizenBrew haalt modules op via jsDelivr en die ziet geen private repo's. Zet nooit een token in de repo.
 2. Installeer TizenBrew op de tv: https://github.com/reisxd/TizenBrew
-3. Voeg in TizenBrew een GitHub-module toe: `gebruikersnaam/reponaam`.
+3. Voeg in TizenBrew een GitHub-module toe: `gebruikersnaam/reponaam@main`.
 4. Kies deze module bij Autolaunch in de TizenBrew-instellingen. Dan opent TizenBrew direct dit scherm.
 
 ## Home Assistant koppelen
@@ -37,6 +37,6 @@ mode: single
 
 ## Aanpassen
 
-Apps, tegels en meetwaarden staan bovenaan het script in `app/index.html`. Open het bestand op je pc met `?demo` achter het adres om het met voorbeelddata te bekijken. Een wijziging kan door de cache van jsDelivr even op zich laten wachten; versneld verversen kan via https://www.jsdelivr.com/tools/purge
+Apps, tegels en meetwaarden staan bovenaan het script in `app/index.html`. Open het bestand op je pc met `?demo` achter het adres om het met voorbeelddata te bekijken. Een wijziging aan `app/index.html` haalt de tv rechtstreeks van GitHub (binnen ongeveer 5 minuten) zodra je het startscherm opnieuw opent. `package.json` en `launch.js` lopen wel via de cache van jsDelivr. Gebruik je een andere repo, pas dan het adres in `app/start.html` aan.
 
 `launch.js` draait in de TizenBrew-service en start de apps. Na een wijziging aan dat bestand moet de tv herstart worden.
