@@ -374,7 +374,7 @@ function draw() {
   if (popKind === 'thermo' && $('tset') && S[THERMO] && target == null) $('tset').textContent = num(S[THERMO].a.temperature, 1) + '°';
 }
 function press(o) {
-  if (!linked) return settings();
+  if (!linked) { msg('Nog geen verbinding met Home Assistant, even geduld'); return wake(); }
   if (o.type === 'thermo') return thermo();
   if (o.type === 'camera') return camera(false);
   if (o.type === 'covers') return covers();
@@ -423,7 +423,7 @@ function camera(ring) {
 }
 
 /* ---- Home Assistant (websocket, dus geen CORS-instelling nodig) ---- */
-var ws = null, mid = 1, cbs = {}, retry = null, wait = 2000, beat = 0;
+var ws = null, mid = 1, cbs = {}, retry = null, wait = 1000, beat = 0, lost = 0, guard = null;
 // Merkt een stilgevallen verbinding op, bijvoorbeeld nadat de tv in stand-by stond
 function pulse() {
   if (!linked || demo) return;
@@ -431,6 +431,12 @@ function pulse() {
   beat = 1; send({ type: 'ping' }, function () { beat = 0; });
 }
 setInterval(pulse, 20000);
+// De tv pauzeert de app in stand-by. Springt de klok, dan is hij net wakker: meteen bijwerken en opnieuw verbinden.
+function wake() {
+  tick(); beat = 0; wait = 1000; lost = Date.now(); status = 'Verbinden met Home Assistant'; connect();
+}
+var last = Date.now();
+setInterval(function () { var n = Date.now(), gap = n - last; last = n; if (gap > 8000 || gap < -2000) wake(); }, 1000);
 function remember() { if (linked && !demo) try { localStorage.setItem('snap', JSON.stringify({ t: Date.now(), S: S, f: forecast })); } catch (e) {} }
 setInterval(remember, 60000);
 function send(o, cb) {
@@ -442,24 +448,30 @@ function call(domain, service, data) {
   send({ type: 'call_service', domain: domain, service: service, service_data: data }, function (r) { if (!r.success) msg('Mislukt: ' + (r.error && r.error.message || 'onbekende fout')); });
 }
 function connect() {
-  clearTimeout(retry); if (!cfg || demo) return;
-  if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
+  clearTimeout(retry); clearTimeout(guard); if (!cfg || demo) return;
+  if (ws) { ws.onclose = ws.onmessage = null; try { ws.close(); } catch (e) {} }
   var bad = false; mid = 1; cbs = {}; linked = false; beat = 0; draw();
   try { ws = new WebSocket(cfg.url.replace(/^http/, 'ws') + '/api/websocket'); }
   catch (e) { status = 'Adres van Home Assistant klopt niet'; return draw(); }
+  var me = ws;
+  // blijft het stil, bijvoorbeeld omdat de wifi nog niet klaar is, dan niet eindeloos wachten
+  guard = setTimeout(function () { if (ws === me && !linked && !bad) { me.onclose = null; try { me.close(); } catch (e) {} down(); } }, 6000);
   ws.onmessage = function (e) {
     var arr = JSON.parse(e.data); (Array.isArray(arr) ? arr : [arr]).forEach(function (m) {
       if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: cfg.token }));
       else if (m.type === 'auth_invalid') { bad = true; status = 'Token geweigerd. Druk op de rode knop om opnieuw te koppelen.'; draw(); }
-      else if (m.type === 'auth_ok') { linked = true; S = {}; wait = 2000; status = ''; subscribe(); draw(); }
+      else if (m.type === 'auth_ok') { clearTimeout(guard); linked = true; S = {}; wait = 1000; lost = 0; status = ''; subscribe(); draw(); }
       else if (cbs[m.id]) { var f = cbs[m.id]; if (!f.keep) delete cbs[m.id]; f(m); }
     });
   };
-  ws.onclose = function () {
-    linked = false; if (bad) return;
-    status = 'Home Assistant niet bereikbaar, nieuwe poging volgt'; S = {}; draw();
-    retry = setTimeout(connect, wait); wait = Math.min(wait * 2, 60000);
-  };
+  function down() {
+    clearTimeout(guard); linked = false; if (bad) return;
+    if (!lost) lost = Date.now();
+    // laatst bekende gegevens blijven staan; pas na 30 seconden een echte melding
+    status = Date.now() - lost > 30000 ? 'Home Assistant niet bereikbaar, nieuwe poging volgt' : 'Verbinden met Home Assistant';
+    draw(); retry = setTimeout(connect, wait); wait = Math.min(wait * 1.5, 15000);
+  }
+  ws.onclose = down;
 }
 function subscribe() {
   var ids = [WEATHER, BELL].concat(STATS.map(function (s) { return s.id; }), HOUSE.map(function (h) { return h.id; }), HOUSE.map(function (h) { return h.needs; }));
@@ -485,7 +497,7 @@ function subscribe() {
   function fc(m) { if (m.type === 'event') { forecast = m.event.forecast || []; drawWeather(); } }
   fc.keep = true; send({ type: 'weather/subscribe_forecast', entity_id: WEATHER, forecast_type: 'daily' }, fc);
 }
-document.addEventListener('visibilitychange', function () { if (document.hidden) { remember(); return swap(); } tick(); loadInstalled(); update(); if (cfg && !linked) connect(); else { beat = 0; pulse(); setTimeout(function () { if (beat) pulse(); }, 3000); } });
+document.addEventListener('visibilitychange', function () { if (document.hidden) { remember(); return swap(); } tick(); loadInstalled(); update(); if (cfg && !linked) wake(); else { beat = 0; pulse(); setTimeout(function () { if (beat) pulse(); }, 3000); } });
 
 /* ---- koppelen ---- */
 function clean(u) { u = u.trim().replace(/\/+$/, ''); return u && !/^https?:\/\//.test(u) ? 'http://' + u : u; }
